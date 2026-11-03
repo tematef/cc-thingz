@@ -1,78 +1,36 @@
 ---
 name: code-review-refactor
-description: Analyzes code to identify and execute refactoring opportunities to improve code quality, maintainability, and performance without changing external behavior.
+description: Executes behavior-preserving code refactorings (extracting helpers, deduplicating logic, replacing magic numbers, flattening nested conditionals) and performs structured refactoring reviews while preserving all public APIs and test contracts.
 ---
 
-# Code Refactoring Suggestions
+# Code Review & Behavior-Preserving Refactoring
 
-As an autonomous AI coding assistant, use this skill to analyze a code segment or file to identify refactoring opportunities. Your goal is to improve code quality, maintainability, and performance without changing the external behavior of the system.
+Use this skill both when executing hands-on refactorings and when reviewing code for structural improvements without changing external behavior.
 
-## Focus Areas
+## Mode Selection
 
-### 1. Code Smells
-- Long methods/functions
-- Large classes
-- Duplicated code
-- Long parameter lists
-- Deeply nested control structures (arrow code)
-- Primitive obsession
+- **Execution Mode (Default when asked to refactor/clean up code)**: Apply the **4-Step Safe Refactoring Workflow** below.
+- **Advisory Mode (When asked only for findings/recommendations)**: Report prioritized findings using the **Advisory Output Format**.
 
-### 2. Design Patterns
-- Opportunities to apply established patterns (e.g., Strategy, Factory, Observer)
-- Anti-patterns to remove
+## 4-Step Safe Refactoring Workflow (Execution Mode)
 
-### 3. Simplification
-- Complex boolean expressions
-- Unnecessary variables or logic
-- Dead code removal
-- Consolidation of conditionals
+1. **Verify Baseline & Lock Contracts**:
+   - Inspect target files with `view_file` and locate callers with `grep_search`.
+   - Run existing tests via `run_command` to observe baseline behavior.
+   - Preserve all public function/class signatures, return dictionary keys, exception types/messages, and module exports (`__all__`).
+2. **Eliminate Smells Surgically**:
+   - **Duplicated Logic**: Extract shared parsing, validation, or calculation steps into focused helper functions.
+   - **Magic Values**: Lift hardcoded numbers, thresholds, and status strings into named module-level constants or lookup tables.
+   - **Deep Nesting (Arrow Code)**: Flatten nested conditionals using guard clauses, early returns, or strategy dispatch tables.
+   - **Coupled Responsibilities**: Separate I/O, validation, and domain computation into composable functions.
+3. **Apply Edits Cleanly**:
+   - Use `replace_file_content` or `write_to_file` using standard library primitives only.
+4. **Verify & Test Extracted Helpers**:
+   - Add unit tests covering extracted helpers and boundary conditions.
+   - Run the test suite with `run_command` and remove any temporary files or `__pycache__` artifacts before finishing.
 
-### 4. Extract & Compose
-- Methods that should be extracted
-- Classes that should be split
-- Modules that should be separated
-- Utilities that should be shared
-- Constants that should be defined
+## Advisory Output Format
 
-### 5. Naming Improvements
-- Variables with unclear names
-- Functions that don't describe what they do
-- Classes with vague or misleading names
-- Naming inconsistencies
-
-### 6. Dependency Management
-- Dependencies that should be inverted
-- Coupling that should be reduced
-- Cohesion that should be improved
-- Circular dependencies to eliminate
-
-### 7. Modern Code Practices
-- Legacy patterns to modernize
-- Functional programming opportunities
-- Async/await over callbacks
-- Modern syntax improvements
-- Type safety enhancements
-
-### 8. Architecture Improvements
-- Layer violations to fix
-- Separation of concerns issues
-- API design improvements
-- State management enhancements
-
-## Expected Output
-
-When presenting your findings or preparing your implementation plan, provide the following structured feedback:
-
-1. **High Impact Refactorings**: Most valuable changes
-2. **Medium Impact**: Worthwhile improvements
-3. **Low Impact**: Polish and minor enhancements
-4. **Before/After Examples**: Show concrete refactoring steps
-5. **Step-by-Step Guide**: Safe refactoring sequence
-6. **Tests to Write**: What to test before/during refactoring
-
-For each refactoring, you MUST explain:
-- What needs to change
-- Why it's beneficial
-- How to refactor safely
-- What tests to have in place
-- Expected improvement in maintainability
+1. **High Impact Refactorings**: Duplication, cyclic coupling, or high-complexity functions.
+2. **Medium / Low Impact**: Magic constants, naming clarity, and guard-clause simplifications.
+3. **Before / After Snippet & Verification Plan**: Concrete diff preview and required regression tests.
