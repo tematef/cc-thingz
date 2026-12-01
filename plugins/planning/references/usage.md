@@ -46,6 +46,12 @@ add my Go testing rules to user-level planning rules
 5. Runs multi-phase review: comprehensive (iteration 1) then critical re-check loop → code smells → external review → critical-only
 6. Optional finalize: rebase and squash commits
 7. Stats summary: aggregate per-phase tokens/duration + git diff stats and report
+8. Completion: moves the plan to `completed/` and, when the work sits on a feature branch (worktree mode, or in-place on a feature branch), suggests running `wrapup` to ship the patch and clean up. exec never runs wrapup or pushes itself.
+
+### Worktree mode
+- **Worktree (isolated)** — started from the default branch: exec runs `git fetch origin <default>`, then `git worktree add --no-track .worktrees/<name> -b worktree-<name> origin/<default>`, so the branch starts from what is actually on `origin`, whatever the local `<default>` holds. `--no-track` keeps the branch from tracking `origin/<default>`, so a plain `git push` cannot land it by accident. With no `origin` remote, or when the fetch fails, the worktree branches from the current HEAD instead.
+- **Move to worktree** — started from a feature branch: the worktree copies that branch as-is (current HEAD, no fetch).
+- The main working directory is never touched. When the run is done, `wrapup` (workflow plugin) squashes the branch into one patch, pushes it to `origin/<default>` after confirmation, and removes the worktree and branch.
 
 ### Configuration
 Set via `userConfig` in plugin.json (prompted at install):

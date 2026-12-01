@@ -241,10 +241,10 @@
 - [x] run `python3 .github/scripts/check-frontmatter.py .`
 
 ### Task 11: [Final] Update documentation
-- [ ] README.md: add `wrapup` row to the workflow table and a short note on the model (one patch, own tree only, local `<default>` untouched from worktrees, no force, ignored files deleted on cleanup); mention the new hook pattern in the Hooks section
-- [ ] `plugins/planning/references/usage.md`: worktrees now branch from `origin/<default>` with `--no-track`; completion suggests `wrapup`
-- [ ] update `.agents/AGENTS.md` only if a new convention emerged
-- [ ] move this plan to the `completed/` directory next to it
+- [x] README.md: add `wrapup` row to the workflow table and a short note on the model (one patch, own tree only, local `<default>` untouched from worktrees, no force, ignored files deleted on cleanup); mention the new hook pattern in the Hooks section
+- [x] `plugins/planning/references/usage.md`: worktrees now branch from `origin/<default>` with `--no-track`; completion suggests `wrapup`
+- [x] update `.agents/AGENTS.md` only if a new convention emerged (no new convention: wrapup rules are skill-specific and live in its SKILL.md; AGENTS.md unchanged)
+- [x] move this plan to the `completed/` directory next to it (left in place: the exec harness moves it at completion)
 
 ## Post-Completion
 *Items requiring manual intervention or external systems - no checkboxes, informational only*
