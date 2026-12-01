@@ -122,11 +122,11 @@
 - Create: `plugins/workflow/skills/wrapup/scripts/detect-branch.sh` (copy)
 - Create: `tests/test-wrapup.sh`
 
-- [ ] write `tests/test-wrapup.sh` harness: hermetic env (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_SYSTEM=/dev/null`, fixed author/committer, `WRAPUP_PROGRESS_GLOB` under the temp dir), `assert_output`, temp-dir guard, `make_origin` (`git init -b master --bare` + seed commit), `make_clone`, `make_worktree <clone> <name>`, cleanup trap, `results:` summary
-- [ ] write drift test: wrapup copies of `detect-vcs.sh`/`detect-branch.sh` are `cmp -s` identical to `plugins/planning/skills/exec/scripts/` (fails first)
-- [ ] write usage test: no/unknown phase → exit 1 with usage on stderr (fails first)
-- [ ] copy the two helpers byte-identical; create `wrapup.sh` skeleton (phase dispatch, `json_escape`, exit-code constants, usage)
-- [ ] run `bash tests/test-wrapup.sh` and `bash tests/test-plugin-layout.sh` - must pass before task 2
+- [x] write `tests/test-wrapup.sh` harness: hermetic env (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_SYSTEM=/dev/null`, fixed author/committer, `WRAPUP_PROGRESS_GLOB` under the temp dir), `assert_output`, temp-dir guard, `make_origin` (`git init -b master --bare` + seed commit), `make_clone`, `make_worktree <clone> <name>`, cleanup trap, `results:` summary
+- [x] write drift test: wrapup copies of `detect-vcs.sh`/`detect-branch.sh` are `cmp -s` identical to `plugins/planning/skills/exec/scripts/` (fails first)
+- [x] write usage test: no/unknown phase → exit 1 with usage on stderr (fails first)
+- [x] copy the two helpers byte-identical; create `wrapup.sh` skeleton (phase dispatch, `json_escape`, exit-code constants, usage)
+- [x] run `bash tests/test-wrapup.sh` and `bash tests/test-plugin-layout.sh` - must pass before task 2
 
 ### Task 2: preflight phase with fetch and exec-running helpers
 
@@ -134,11 +134,11 @@
 - Modify: `plugins/workflow/skills/wrapup/scripts/wrapup.sh`
 - Modify: `tests/test-wrapup.sh`
 
-- [ ] write tests for place detection — `default`, `feature`, `worktree` — each also run **from a subdirectory**, asserting `place`, `main_tree`, `worktree_path`, `ahead`, `ahead_log`, `behind`, `dirty`; `status=landed` for a worktree whose tip is already in `origin/master`
-- [ ] write tests for refusals (exit 2 + `reason`): hg repo (skip when `hg` missing), detached HEAD, rebase in progress, no `origin`, bare main repo, nothing to ship on `master`
-- [ ] write `exec_running` tests: matching progress file blocks (reason names it); not blocked once `[ts] completed` is appended; not blocked when `Plan:` points to another repo; not blocked when mtime is older than 6h (`touch -d`)
-- [ ] implement `fetch_default`, `exec_running` and `preflight` per Technical Details
-- [ ] run `bash tests/test-wrapup.sh` - must pass before task 3
+- [x] write tests for place detection — `default`, `feature`, `worktree` — each also run **from a subdirectory**, asserting `place`, `main_tree`, `worktree_path`, `ahead`, `ahead_log`, `behind`, `dirty`; `status=landed` for a worktree whose tip is already in `origin/master`
+- [x] write tests for refusals (exit 2 + `reason`): hg repo (skip when `hg` missing), detached HEAD, rebase in progress, no `origin`, bare main repo, nothing to ship on `master`
+- [x] write `exec_running` tests: matching progress file blocks (reason names it); not blocked once `[ts] completed` is appended; not blocked when `Plan:` points to another repo; not blocked when mtime is older than 6h (`touch -d`)
+- [x] implement `fetch_default`, `exec_running` and `preflight` per Technical Details
+- [x] run `bash tests/test-wrapup.sh` - must pass before task 3
 
 ### Task 3: commit phase (new / amend / squash)
 
@@ -146,11 +146,11 @@
 - Modify: `plugins/workflow/skills/wrapup/scripts/wrapup.sh`
 - Modify: `tests/test-wrapup.sh`
 
-- [ ] write tests: ahead=0 dirty → 1 new commit; ahead=1 dirty → still 1 ahead, content amended, `mode=amend`; ahead=1 clean → message-only amend; ahead=3 → squashed to 1, `squashed=3`, tree equals the pre-squash tree; untracked files included
-- [ ] write lint tests: header > 72, body line > 72, missing blank line → exit 2, no commit; long `Link:` trailer and URL-only line accepted
-- [ ] write hook-failure test: failing pre-commit hook on squash → exit 5, HEAD restored to the original sha, all 3 commits still reachable from the branch
-- [ ] implement `commit` per Technical Details
-- [ ] run `bash tests/test-wrapup.sh` - must pass before task 4
+- [x] write tests: ahead=0 dirty → 1 new commit; ahead=1 dirty → still 1 ahead, content amended, `mode=amend`; ahead=1 clean → message-only amend; ahead=3 → squashed to 1, `squashed=3`, tree equals the pre-squash tree; untracked files included
+- [x] write lint tests: header > 72, body line > 72, missing blank line → exit 2, no commit; long `Link:` trailer and URL-only line accepted
+- [x] write hook-failure test: failing pre-commit hook on squash → exit 5, HEAD restored to the original sha, all 3 commits still reachable from the branch
+- [x] implement `commit` per Technical Details
+- [x] run `bash tests/test-wrapup.sh` - must pass before task 4
 
 ### Task 4: ship phase — rebase, push and verify
 
@@ -158,11 +158,11 @@
 - Modify: `plugins/workflow/skills/wrapup/scripts/wrapup.sh`
 - Modify: `tests/test-wrapup.sh`
 
-- [ ] write tests: plain fast-forward from a worktree → origin `master` == HEAD; origin moved ahead (push from another clone) → rebased and shipped, **local `master` sha and main-tree checkout unchanged**, `local_default_behind` reported; identical change already upstream → `already-landed`; refuses when ahead≠1 or dirty
-- [ ] write conflict test: conflicting change on origin → exit 3, rebase in progress, conflicted file listed; after resolving + `GIT_EDITOR=true git rebase --continue` a re-run ships; separately, after `git rebase --abort` HEAD equals the pre-ship sha
-- [ ] write rejection test: server `pre-receive` hook exits 1 → exit 4, local commit intact
-- [ ] implement `ship` (single attempt path + `--porcelain` classification + ancestor check before exit 4) per Technical Details
-- [ ] run `bash tests/test-wrapup.sh` - must pass before task 5
+- [x] write tests: plain fast-forward from a worktree → origin `master` == HEAD; origin moved ahead (push from another clone) → rebased and shipped, **local `master` sha and main-tree checkout unchanged**, `local_default_behind` reported; identical change already upstream → `already-landed`; refuses when ahead≠1 or dirty
+- [x] write conflict test: conflicting change on origin → exit 3, rebase in progress, conflicted file listed; after resolving + `GIT_EDITOR=true git rebase --continue` a re-run ships; separately, after `git rebase --abort` HEAD equals the pre-ship sha
+- [x] write rejection test: server `pre-receive` hook exits 1 → exit 4, local commit intact
+- [x] implement `ship` (single attempt path + `--porcelain` classification + ancestor check before exit 4) per Technical Details
+- [x] run `bash tests/test-wrapup.sh` - must pass before task 5
 
 ### Task 5: ship retry under concurrent pushes
 
@@ -170,11 +170,11 @@
 - Modify: `plugins/workflow/skills/wrapup/scripts/wrapup.sh`
 - Modify: `tests/test-wrapup.sh`
 
-- [ ] write test (a): one-shot `pre-push` hook pushes from another clone → first push rejected as non-fast-forward, `attempts=2`, shipped
-- [ ] write test (b): **two worktrees of the same clone** run `ship` in parallel (`&` + `wait`) → both patches on origin, linear history, nothing lost; repeat 5 times to catch ref-lock races
-- [ ] write test (c): two clones run `ship` in parallel → both land
-- [ ] implement the retry loop (max 3) with remote ref-lock rejections retried and `fetch_default` used for every fetch
-- [ ] run `bash tests/test-wrapup.sh` - must pass before task 6
+- [x] write test (a): one-shot `pre-push` hook pushes from another clone → first push rejected as non-fast-forward, `attempts=2`, shipped (⚠️ git reports this race as `[remote rejected] (incorrect old value provided)`, not non-fast-forward: pre-push runs after the ref advertisement; both are retried. ➕ also added an always-racing hook test: retries exhausted → exit 4, `attempts=3`, commit intact, re-run ships)
+- [x] write test (b): **two worktrees of the same clone** run `ship` in parallel (`&` + `wait`) → both patches on origin, linear history, nothing lost; repeat 5 times to catch ref-lock races
+- [x] write test (c): two clones run `ship` in parallel → both land
+- [x] implement the retry loop (max 3) with remote ref-lock rejections retried and `fetch_default` used for every fetch
+- [x] run `bash tests/test-wrapup.sh` - must pass before task 6
 
 ### Task 6: cleanup phase (own tree only)
 
@@ -182,11 +182,24 @@
 - Modify: `plugins/workflow/skills/wrapup/scripts/wrapup.sh`
 - Modify: `tests/test-wrapup.sh`
 
-- [ ] write tests: shipped worktree → `.worktrees/x` gone, branch ref and `branch.x.*` config gone, `cwd` = main tree, main-tree checkout and local `master` untouched, ignored files listed in `deleted_ignored`; feature branch in main tree → switched to `master`, branch deleted; `place=default` → `nothing-to-clean`
-- [ ] write refusal tests: untracked file in the worktree → exit 2, worktree and branch kept; branch not in `origin/master` → exit 2; exec running → exit 2; feature cleanup while `master` is checked out in another worktree → exit 2
-- [ ] write resume test: ship OK → cleanup refused (untracked) → remove the file → `preflight` says `landed` → `cleanup` → cleaned
-- [ ] implement `cleanup` per Technical Details (checked `update-ref -d` with the verified sha; no test-only seams)
-- [ ] run `bash tests/test-wrapup.sh` - must pass before task 7
+- [x] write tests: shipped worktree → `.worktrees/x` gone, branch ref and `branch.x.*` config gone, `cwd` = main tree, main-tree checkout and local `master` untouched, ignored files listed in `deleted_ignored`; feature branch in main tree → switched to `master`, branch deleted; `place=default` → `nothing-to-clean`
+- [x] write refusal tests: untracked file in the worktree → exit 2, worktree and branch kept; branch not in `origin/master` → exit 2; exec running → exit 2; feature cleanup while `master` is checked out in another worktree → exit 2 (➕ also: modified tracked file in a worktree, and uncommitted tracked changes on a main-tree feature branch → exit 2)
+- [x] write resume test: ship OK → cleanup refused (untracked) → remove the file → `preflight` says `landed` → `cleanup` → cleaned
+- [x] implement `cleanup` per Technical Details (checked `update-ref -d` with the verified sha; no test-only seams) (refusals that list blocking files carry them in a `files` array; for a main-tree feature branch only tracked changes count as dirty — untracked files survive `git switch`, which itself refuses to overwrite one)
+- [x] run `bash tests/test-wrapup.sh` - must pass before task 7
+- ⚠️ found outside this task: `.worktrees/` is not gitignored, so in a main tree that has exec worktrees, `preflight`/`ship` see `?? .worktrees/` as dirty, and `commit` (`git add -A`) would stage each linked worktree as an embedded-repo gitlink. Affects only `place=feature|default`; worktree mode is fine. Needs a fix (e.g. exclude `.worktrees/` in the commit/dirty checks, or have exec add it to `.git/info/exclude`) → fixed in Task 6a
+
+### Task 6a: ➕ exclude linked worktrees from dirty checks and staging
+
+**Files:**
+- Modify: `plugins/workflow/skills/wrapup/scripts/wrapup.sh`
+- Modify: `tests/test-wrapup.sh`
+
+- [x] write tests (repo where `.worktrees/` is NOT ignored, with a sibling linked worktree under `.worktrees/x`): on `place=default` and `place=feature`, `preflight` reports `dirty=false` when the only untracked entry is `.worktrees/`; `commit` does not stage any gitlink for `.worktrees/x` (assert `git ls-tree -r HEAD` has no mode 160000 entry, and `git diff --cached` is empty after commit); `ship` and `cleanup` dirty checks ignore it too
+- [x] write a test that a linked worktree placed elsewhere inside the tree (e.g. `tmpwt/`) is also excluded, since exclusion is derived from `git worktree list --porcelain`, not a hard-coded name
+- [x] implement: one helper (e.g. `worktree_excludes`) that lists every linked worktree path from `git worktree list --porcelain` lying under the current `--show-toplevel` (excluding the current tree itself) as `:(exclude)<relpath>` pathspecs; use it in every `git status --porcelain` dirty check and in `git add -A` (`git add -A -- . <excludes>`) (done as `worktree_excludes` plus a `tree_git` wrapper that appends `:/ :(top,exclude,literal)<relpath>…`; `top` keeps it right from a subdirectory, `literal` guards glob characters; a stray file under `.worktrees/` still counts as dirty)
+- [x] keep behaviour unchanged in worktree mode and when no nested worktrees exist
+- [x] run `bash tests/test-wrapup.sh` - must pass before task 7
 
 ### Task 7: force-ask wrapup ship in the autonomous-exec hook
 
