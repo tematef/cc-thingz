@@ -1266,6 +1266,121 @@ while IFS= read -r ph; do
     esac
 done <<<"$skill_phases"
 
+# --- acceptance: one full run, declined push, own tree only ---
+# the end-to-end path of the skill: preflight -> commit -> (push declined) ->
+# re-run preflight skips commit -> ship -> cleanup; a sibling worktree survives
+echo ""
+echo "--- acceptance ---"
+ORIGIN_A="$(make_origin)"
+CLONE_A="$(make_clone "$ORIGIN_A")"
+a_master="$(git -C "$CLONE_A" rev-parse master)"
+WT_A="$(make_worktree "$CLONE_A" a)"
+WT_AS="$(make_worktree "$CLONE_A" sibling)"
+echo "sibling wip" >"$WT_AS/wip.txt"
+echo "work" >"$WT_A/a.txt"
+
+preflight_in "$WT_A"
+check_fields "accept: first preflight" status=ready ahead=0 dirty=true
+commit_in "$WT_A" "$(msg_file accept $'feat: a')"
+check_fields "accept: commit" status=committed mode=new
+a_sha="$(json_get "$OUT" sha)"
+a_origin_before="$(origin_master "$ORIGIN_A")"
+
+# push declined: nothing ran after commit; re-running wrapup resumes at the question
+preflight_in "$WT_A"
+assert_output "declined push: re-run preflight exit 0" "0" "$RC"
+check_fields "declined push: re-run preflight" status=ready ahead=1 dirty=false
+assert_output "declined push: origin untouched" "$a_origin_before" "$(origin_master "$ORIGIN_A")"
+assert_contains "declined push: SKILL.md skips commit when ahead=1 and clean" "$(cat "$SKILL_MD")" \
+    'If `ahead` is 1 and `dirty` is false, the patch already exists'
+
+ship_in "$WT_A"
+check_fields "accept: ship" status=shipped attempts=1 local_default_behind=1
+assert_output "accept: the committed patch is what landed" "$a_sha" "$(origin_master "$ORIGIN_A")"
+cleanup_in "$WT_A"
+check_fields "accept: cleanup" status=cleaned deleted_branch=worktree-a
+assert_output "accept: worktree gone" "no" "$(exists "$WT_A")"
+assert_output "accept: branch gone" "no" "$(has_ref "$CLONE_A" refs/heads/worktree-a)"
+assert_output "accept: local master untouched" "$a_master" "$(git -C "$CLONE_A" rev-parse master)"
+assert_output "own tree: sibling worktree kept" "sibling wip" "$(cat "$WT_AS/wip.txt")"
+assert_output "own tree: sibling branch kept" "yes" "$(has_ref "$CLONE_A" refs/heads/worktree-sibling)"
+assert_output "own tree: sibling still listed" "yes" \
+    "$(git -C "$CLONE_A" worktree list --porcelain | grep -qxF "worktree $(real "$WT_AS")" && echo yes || echo no)"
+
+# no phase takes a path or branch argument
+cd "$WT_AS"
+run_wrapup preflight "$CLONE_A"
+assert_output "own tree: preflight with a path argument exits 1" "1" "$RC"
+run_wrapup commit --message-file "$(msg_file accept2 'feat: x')" worktree-a
+assert_output "own tree: commit with a branch argument exits 1" "1" "$RC"
+cd "$REPO_ROOT"
+
+# --- acceptance: checked branch deletion ---
+# a post-checkout hook moves the feature branch to an unshipped commit right after
+# cleanup's `git switch`: the checked `update-ref -d <verified-sha>` must refuse
+echo ""
+echo "--- acceptance: checked deletion ---"
+CLONE_AD="$(make_clone "$ORIGIN_A")"
+git -C "$CLONE_AD" switch -q -c feat
+commit_file "$CLONE_AD" d.txt d "feat: d"
+ship_in "$CLONE_AD"
+assert_output "checked deletion: shipped first" "shipped" "$(json_get "$OUT" status)"
+ad_moved="$(git -C "$CLONE_AD" commit-tree -p HEAD -m "unshipped" "$(git -C "$CLONE_AD" rev-parse 'HEAD^{tree}')")"
+mkdir -p "$CLONE_AD/.git/hooks"
+printf '#!/bin/sh\ngit update-ref refs/heads/feat %s\n' "$ad_moved" >"$CLONE_AD/.git/hooks/post-checkout"
+chmod +x "$CLONE_AD/.git/hooks/post-checkout"
+cleanup_in "$CLONE_AD"
+expect_refusal "checked deletion: branch moved after verification" "moved after it was verified"
+assert_output "checked deletion: moved branch kept" "$ad_moved" "$(git -C "$CLONE_AD" rev-parse refs/heads/feat)"
+
+# --- acceptance: static invariants of the helper and the playbook ---
+echo ""
+echo "--- acceptance: invariants ---"
+# no force of any kind, no hook bypass, no unchecked branch deletion; a `+`
+# refspec is only legitimate in fetch_default (it updates refs/remotes/origin/*,
+# like git's default fetch refspec), the push refspec is pinned exactly below
+wrapup_code="$(grep -vE '^[[:space:]]*#' "$WRAPUP")"
+for bad in '--force' '--no-verify' 'branch -D' 'push -f'; do
+    assert_output "no force: wrapup.sh never uses '$bad'" "no" \
+        "$(grep -qF -- "$bad" <<<"$wrapup_code" && echo yes || echo no)"
+done
+assert_output "no force: '+' refspecs only in git fetch" "" \
+    "$(grep -E '\+(refs/|HEAD)' <<<"$wrapup_code" | grep -vF 'git fetch' || true)"
+assert_output "no force: the only push is the plain fast-forward refspec" \
+    'git push --porcelain origin "HEAD:refs/heads/$DEFAULT"' \
+    "$(grep -oE 'git push[^)]*"' <<<"$wrapup_code")"
+assert_output "checked deletion: branch deleted only with the verified sha" \
+    'git update-ref -d "refs/heads/$BRANCH" "$sha"' \
+    "$(grep -oE 'git (update-ref -d|branch -d)[^)]*"' <<<"$wrapup_code")"
+assert_contains "SKILL.md hard rule: no force" "$(cat "$SKILL_MD")" \
+    '**Never** use `--force` (of any kind), `--no-verify`, `git branch -D`, or `git worktree remove --force`.'
+
+# push confirmation, layer 1: the playbook asks before `ship` and stops after commit when headless
+ask_line="$(grep -nF 'Then `ask_question`' "$SKILL_MD" | head -1 | cut -d: -f1)"
+ship_line="$(grep -nxF 'Run `wrapup.sh ship`.' "$SKILL_MD" | cut -d: -f1)"
+assert_output "push confirmation: ask_question comes before running ship" "yes" \
+    "$([ -n "$ask_line" ] && [ -n "$ship_line" ] && [ "$ask_line" -lt "$ship_line" ] && echo yes || echo no)"
+assert_contains "push confirmation: headless stops after commit" "$(cat "$SKILL_MD")" \
+    '**Headless or subagent session: stop after `commit`.**'
+# layer 2: the autonomous-exec hook force-asks exactly the pushing phase of the helper the skill runs
+HOOK_PY="$REPO_ROOT/plugins/planning/scripts/autonomous-exec-hook.py"
+hook_says() {
+    python3 - "$HOOK_PY" "$1" <<'PY'
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("hook", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+print("dangerous" if mod.is_dangerous_command(sys.argv[2]) else "plain")
+PY
+}
+skill_helper="$(grep -oE '~/\.gemini/config/plugins/[A-Za-z0-9_./-]+/wrapup\.sh' "$SKILL_MD" | head -1)"
+assert_output "push confirmation: hook force-asks 'wrapup.sh ship'" "dangerous" "$(hook_says "bash $skill_helper ship")"
+for ph in preflight "commit --message-file f" cleanup; do
+    assert_output "push confirmation: hook leaves 'wrapup.sh $ph' alone" "plain" "$(hook_says "bash $skill_helper $ph")"
+done
+
 # summary
 echo ""
 echo "======================================"

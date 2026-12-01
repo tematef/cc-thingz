@@ -234,11 +234,11 @@
 - [x] run `bash tests/test-planning-workflow.sh` and `bash tests/test-headless-fallback.sh` - must pass before task 10
 
 ### Task 10: Verify acceptance criteria
-- [ ] verify all requirements from Overview are implemented (patch rule, no force, local default untouched from worktrees, own tree only, checked deletion, two-layer push confirmation)
-- [ ] verify every resume path: decline push → re-run skips `commit`; conflict → continue → re-run `ship`; cleanup blocked → fix → re-run → `landed` → cleaned
-- [ ] run full test suite: `for t in tests/test-*.sh; do bash "$t" || echo "FAIL: $t"; done`
-- [ ] run embedded hook tests: `python3 plugins/planning/scripts/autonomous-exec-hook.py --test`
-- [ ] run `python3 .github/scripts/check-frontmatter.py .`
+- [x] verify all requirements from Overview are implemented (patch rule, no force, local default untouched from worktrees, own tree only, checked deletion, two-layer push confirmation) (➕ covered in `tests/test-wrapup.sh` "acceptance" sections: end-to-end run with a sibling worktree kept, no path/branch arguments, a behavioral checked-deletion test via a `post-checkout` hook that moves the branch, static no-force / push-refspec / `update-ref -d <sha>` invariants, SKILL.md asks before `ship` and stops headless, and the hook force-asks exactly the SKILL.md `ship` command)
+- [x] verify every resume path: decline push → re-run skips `commit`; conflict → continue → re-run `ship`; cleanup blocked → fix → re-run → `landed` → cleaned (decline push: "acceptance" re-run preflight `ready`/`ahead=1`/`dirty=false` + SKILL.md skip rule; conflict: "ship: rebase conflict"; cleanup: "cleanup: resume")
+- [x] run full test suite: `for t in tests/test-*.sh; do bash "$t" || echo "FAIL: $t"; done`
+- [x] run embedded hook tests: `python3 plugins/planning/scripts/autonomous-exec-hook.py --test`
+- [x] run `python3 .github/scripts/check-frontmatter.py .`
 
 ### Task 11: [Final] Update documentation
 - [ ] README.md: add `wrapup` row to the workflow table and a short note on the model (one patch, own tree only, local `<default>` untouched from worktrees, no force, ignored files deleted on cleanup); mention the new hook pattern in the Hooks section
