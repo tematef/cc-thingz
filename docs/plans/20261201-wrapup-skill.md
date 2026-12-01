@@ -228,10 +228,10 @@
 - Modify: `plugins/planning/skills/exec/SKILL.md`
 - Modify: `tests/test-planning-workflow.sh`
 
-- [ ] Step 2 Case A ("Worktree (isolated)"): `git fetch origin <default>` then `git worktree add --no-track .worktrees/<name> -b worktree-<name> origin/<default>`; fall back to the current HEAD when there is no `origin` or the fetch fails. Case B ("Move to worktree") unchanged
-- [ ] Step 13: after the final report line, suggest "run wrapup to ship the patch and clean up" (worktree mode and in-place feature branch)
-- [ ] add tests in `tests/test-planning-workflow.sh`: Case A command contains `--no-track` and `origin/<default>`; Step 13 mentions `wrapup`
-- [ ] run `bash tests/test-planning-workflow.sh` and `bash tests/test-headless-fallback.sh` - must pass before task 10
+- [x] Step 2 Case A ("Worktree (isolated)"): `git fetch origin <default>` then `git worktree add --no-track .worktrees/<name> -b worktree-<name> origin/<default>`; fall back to the current HEAD when there is no `origin` or the fetch fails. Case B ("Move to worktree") unchanged
+- [x] Step 13: after the final report line, suggest "run wrapup to ship the patch and clean up" (worktree mode and in-place feature branch)
+- [x] add tests in `tests/test-planning-workflow.sh`: Case A command contains `--no-track` and `origin/<default>`; Step 13 mentions `wrapup`
+- [x] run `bash tests/test-planning-workflow.sh` and `bash tests/test-headless-fallback.sh` - must pass before task 10
 
 ### Task 10: Verify acceptance criteria
 - [ ] verify all requirements from Overview are implemented (patch rule, no force, local default untouched from worktrees, own tree only, checked deletion, two-layer push confirmation)

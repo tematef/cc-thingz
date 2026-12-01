@@ -112,6 +112,89 @@ class ExecWorkflowTests(unittest.TestCase):
                 "[deviation] task 2: plain",
             ])
 
+    def step(self, number):
+        return SKILL.split(f"### Step {number}.", 1)[1].split("\n### Step ", 1)[0]
+
+    def test_isolated_worktree_branches_from_origin_default(self):
+        section = self.step(2)
+        case_a = re.search(r'^\s*- \*\*"Worktree \(isolated\)" \(Case A\)\*\*[^\n]*', section, re.MULTILINE)
+        self.assertIsNotNone(case_a, "No Case A worktree instruction found")
+        line = case_a.group()
+        self.assertIn("`git fetch origin <default>`", line)
+        commands = re.findall(r"`(git worktree add[^`]*)`", line)
+        self.assertTrue(commands, "No git worktree add command in Case A")
+        primary = commands[0]
+        self.assertIn("--no-track", primary)
+        self.assertTrue(primary.endswith(" origin/<default>"), primary)
+        self.assertIn("-b worktree-<name>", primary)
+        # fallback to the current HEAD when there is no origin or the fetch fails
+        self.assertIn("fall back to the current HEAD", line)
+        self.assertIn("`git worktree add .worktrees/<name> -b worktree-<name>`", line)
+
+    def test_move_to_worktree_unchanged(self):
+        section = self.step(2)
+        case_b = re.search(r'^\s*- \*\*"Move to worktree" \(Case B\)\*\*[^\n]*', section, re.MULTILINE)
+        self.assertIsNotNone(case_b, "No Case B worktree instruction found")
+        line = case_b.group()
+        self.assertIn("`git worktree add .worktrees/<name> -b worktree-<name>`", line)
+        self.assertNotIn("origin/<default>", line)
+        self.assertNotIn("--no-track", line)
+
+    def test_isolated_worktree_command_runs(self):
+        with tempfile.TemporaryDirectory() as work:
+            env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                       GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.com",
+                       GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@example.com")
+
+            def git(cwd, *args):
+                return subprocess.run(
+                    ["git", *args], cwd=cwd, env=env, check=True,
+                    capture_output=True, text=True,
+                ).stdout.strip()
+
+            origin = Path(work) / "origin.git"
+            seed = Path(work) / "seed"
+            clone = Path(work) / "clone"
+            git(work, "init", "-q", "--bare", "-b", "master", str(origin))
+            git(work, "clone", "-q", str(origin), str(seed))
+            (seed / "a.txt").write_text("a\n")
+            git(seed, "add", "a.txt")
+            git(seed, "commit", "-qm", "base")
+            git(seed, "push", "-q", "origin", "master")
+            git(work, "clone", "-q", str(origin), str(clone))
+            # origin moves ahead of the clone's local master
+            (seed / "b.txt").write_text("b\n")
+            git(seed, "add", "b.txt")
+            git(seed, "commit", "-qm", "ahead")
+            git(seed, "push", "-q", "origin", "master")
+            ahead = git(seed, "rev-parse", "HEAD")
+
+            line = re.search(r'^\s*- \*\*"Worktree \(isolated\)" \(Case A\)\*\*[^\n]*',
+                             self.step(2), re.MULTILINE).group()
+            fetch, add = re.findall(r"`(git (?:fetch|worktree add)[^`]*)`", line)[:2]
+            for command in (fetch, add):
+                args = shlex.split(command.replace("<default>", "master").replace("<name>", "x"))
+                git(clone, *args[1:])
+            worktree = clone / ".worktrees/x"
+            self.assertEqual(git(worktree, "rev-parse", "HEAD"), ahead)
+            self.assertEqual(git(worktree, "branch", "--show-current"), "worktree-x")
+            upstream = subprocess.run(
+                ["git", "rev-parse", "--abbrev-ref", "@{upstream}"], cwd=worktree, env=env,
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(upstream.returncode, 0, "worktree branch must not track")
+            self.assertEqual(git(clone, "branch", "--show-current"), "master")
+            self.assertNotEqual(git(clone, "rev-parse", "master"), ahead)
+
+    def test_completion_suggests_wrapup(self):
+        section = self.step(13)
+        lines = [l for l in section.splitlines() if l.startswith("- ")]
+        final = next(i for i, l in enumerate(lines) if "Report the final line" in l)
+        later = "\n".join(lines[final + 1:])
+        self.assertIn("run wrapup to ship the patch and clean up", later)
+        self.assertIn("worktree mode", later)
+        self.assertIn("in-place mode on a feature branch", later)
+
 
 unittest.main(verbosity=2)
 PY

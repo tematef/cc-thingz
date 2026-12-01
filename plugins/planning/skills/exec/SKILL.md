@@ -106,7 +106,9 @@ In BOTH cases: invoke the ask_question tool **now**, do not generate text first,
 
 1. Record the main tree's path and current branch so you can verify it stayed untouched: `main_tree=$(git rev-parse --show-toplevel)` and `main_branch=$(git branch --show-current)`.
 2. Derive the feature branch name with NO git side effects: `name=$(bash ~/.gemini/config/plugins/planning/skills/exec/scripts/create-branch.sh --print-name <plan-file-path>)`.
-3. Create the isolated worktree with a native git command: `git worktree add .worktrees/<name> -b worktree-<name>`. Capture the worktree's absolute path as `worktree_path`.
+3. Create the isolated worktree with a native git command. Capture the worktree's absolute path as `worktree_path`.
+   - **"Worktree (isolated)" (Case A)**: branch from the remote default so the patch starts on top of what is actually on `origin`, whatever the local `<default>` holds. Run `git fetch origin <default>`, then `git worktree add --no-track .worktrees/<name> -b worktree-<name> origin/<default>` (`<default>` is the branch `detect-branch.sh` returned). `--no-track` keeps the new branch from tracking `origin/<default>`, so a plain `git push` cannot land it by accident; the `wrapup` skill pushes it. If there is no `origin` remote (`git remote get-url origin` fails) or the fetch fails, fall back to the current HEAD: `git worktree add .worktrees/<name> -b worktree-<name>`.
+   - **"Move to worktree" (Case B)**: copy the current feature branch as-is: `git worktree add .worktrees/<name> -b worktree-<name>` (branches from the current HEAD, no fetch).
 4. Drop the `worktree-` prefix so the branch is just `<name>`, operating on the worktree only: `git -C <worktree_path> branch -m <name>`.
 5. **This means Step 4 (create-branch.sh) is SKIPPED** — the branch already exists inside the worktree. Running create-branch.sh here would `git checkout -b` in the main tree and break isolation.
 6. **Isolation guard**: verify the main tree is untouched — `git -C "$main_tree" branch --show-current` MUST still equal `main_branch`. If it changed, STOP and report the isolation breach instead of continuing.
@@ -284,6 +286,7 @@ When stats summary is done (or skipped on failure):
 - Log completion to progress file: `bash ~/.gemini/config/plugins/planning/skills/exec/scripts/append-progress.sh <progress-file> "completed"`
 - Move the finished plan into its `completed/` subdirectory and commit it (best-effort): `bash ~/.gemini/config/plugins/planning/skills/exec/scripts/move-plan.sh <plan-file-path>`. The script is a no-op when the plan is already under `completed/` or missing, derives the target as a `completed/` sibling of the plan's directory (so it follows the plan's own directory, including in a worktree), and commits the move VCS-aware (git/hg). Do NOT push. If the script exits non-zero, report the failure but do not block completion.
 - Report the final line "All N tasks completed, reviews passed, branch finalized". Append ", plan moved to completed/" ONLY when move-plan.sh actually moved the file (it printed `moved plan to ...`); omit the suffix when the move was a no-op (already under `completed/` or missing) or exited non-zero
+- After the final report line, when the work sits on a feature branch (worktree mode, or in-place mode on a feature branch), suggest the next step: "run wrapup to ship the patch and clean up". The `wrapup` skill turns the branch into a single patch, rebases it onto `origin/<default>`, pushes it after confirmation, and removes the worktree and branch. Do NOT run wrapup yourself — pushing is the user's call
 
 ## Key rules
 
