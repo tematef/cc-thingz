@@ -134,7 +134,6 @@ Configuration keys (review toggles, external review command, finalize) and promp
 | :--------------------- | :------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------- |
 | `code-review-refactor` | "refactor", "code smells", "simplify nested logic"            | Executes or reviews behavior-preserving refactorings with baseline/post test verification and contract locks.  |
 | `writing-style`        | commit messages, PR/issue text, review comments               | Direct, brief technical writing with no filler or AI-speak. Not used for README files or public docs.          |
-| `git-review`           | "git review", "review my changes", "annotate changes"         | Interactive git diff annotation loop in `$EDITOR`.                                                             |
 
 Multi-agent review of branches and pull requests is done by **revmux**, a separate plugin installed alongside this suite.
 
@@ -155,7 +154,6 @@ Multi-agent review of branches and pull requests is done by **revmux**, a separa
 | `learn`               | "learn", "save knowledge", "capture learnings"                           | Captures reusable project knowledge into the project's `AGENTS.md` / `GEMINI.md`, or a local override for per-developer facts.                                          |
 | `clarify`             | "why is this happening", config precedence, expected vs. actual behavior | Traces documented expectations vs. actual code paths with `file:line` citations, classifies intended design vs. bug, and applies/verifies fixes when needed.            |
 | `wrong`               | "wrong approach", "start over"                                           | Re-analyzes the problem and proposes 2–3 fresh alternatives.                                                                                                           |
-| `md-copy`, `txt-copy` | "copy as markdown", "copy to clipboard"                                  | Formats the answer or generated text and copies it to the clipboard.                                                                                                   |
 
 ### skill-eval
 

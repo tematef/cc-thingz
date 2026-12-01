@@ -12,6 +12,11 @@ Execute plan file tasks sequentially, each in an isolated subagent.
 
 If the `ask_question` tool is missing, or you run as a subagent or a headless (`-p`) session where the user cannot reply, do not ask in plain text and stop. Wherever this skill says to ask, pick the option marked recommended (otherwise the first option, or the answer the context makes most likely), state the choice and the reason in one line, and carry on to the deliverable. If that option would delete, push, or discard work, pick the safer option instead.
 
+## Execution Constraints
+
+- **Explicit In-Place / No-Commit Instructions:** When the prompt or user answers instruct you to work in place on the current tree or *not* to commit/push, skip `create-branch.sh` (Step 4) and finalizer `git commit` (Step 11), tick `[x]` checkboxes in the plan as each task passes tests, and move the completed plan into `<plans-dir>/completed/` per `GEMINI.md` / `AGENTS.md`.
+- **Reference-Port Exactness:** When a task ports or replaces an existing reference script/module in the repo, cross-check edge-case semantics (missing/null timestamps, code-point vs `localeCompare` sorting, inclusive bounds, collision suffixes) directly against the reference file before marking `[x]`.
+
 ## Arguments
 
 - `$ARGUMENTS` — path to plan file (optional; if omitted, ask user to pick from the resolved plans directory — see Step 1)
