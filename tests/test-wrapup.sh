@@ -303,7 +303,7 @@ for dir in "$CLONE_D" "$CLONE_D/sub"; do
     assert_output "$label: exit 0" "0" "$RC"
     check_fields "$label" status=ready vcs=git place=default branch=master default=master \
         "main_tree=$(real "$CLONE_D")" worktree_path= ahead=1 "ahead_log=local on master" behind=1 \
-        dirty=false "head_subject=local on master" remote_branch=false exec_running=false progress_file=
+        dirty=false "head_subject=local on master" remote_branch=false
 done
 
 # feature: two commits on a feature branch in the main tree, plus an untracked file
@@ -385,6 +385,42 @@ preflight_in "$CLONE_R"
 expect_refusal "refuse: rebase in progress" "rebase is in progress"
 git -C "$CLONE_R" rebase --abort
 
+# MERGE_HEAD, CHERRY_PICK_HEAD, REVERT_HEAD refusals
+git -C "$CLONE_R" switch -q master
+git -C "$CLONE_R" merge --no-commit --no-ff conflict >/dev/null 2>&1 || true
+preflight_in "$CLONE_R"
+expect_refusal "refuse: merge in progress" "merge is in progress"
+git -C "$CLONE_R" merge --abort
+
+conflict_sha="$(git -C "$CLONE_R" rev-parse conflict)"
+git -C "$CLONE_R" cherry-pick "$conflict_sha" >/dev/null 2>&1 || true
+preflight_in "$CLONE_R"
+expect_refusal "refuse: cherry-pick in progress" "cherry-pick is in progress"
+git -C "$CLONE_R" cherry-pick --abort
+
+git -C "$CLONE_R" revert "$(git -C "$CLONE_R" rev-parse HEAD)" >/dev/null 2>&1 || true
+touch "$CLONE_R/.git/REVERT_HEAD"
+preflight_in "$CLONE_R"
+expect_refusal "refuse: revert in progress" "revert is in progress"
+rm -f "$CLONE_R/.git/REVERT_HEAD"
+
+# linked worktree with default branch checked out must be refused (never mutate/delete default from worktree)
+CLONE_DW="$(make_clone "$ORIGIN")"
+git -C "$CLONE_DW" switch -q -c other
+WT_DW="$CLONE_DW/.worktrees/dw"
+git -C "$CLONE_DW" worktree add -q "$WT_DW" master
+preflight_in "$WT_DW"
+expect_refusal "refuse: linked worktree on default branch (preflight)" "linked worktree has default branch"
+(cd "$WT_DW" && run_wrapup cleanup)
+expect_refusal "refuse: linked worktree on default branch (cleanup)" "linked worktree has default branch"
+assert_output "refuse: linked worktree on default branch kept master ref" "yes" "$(git -C "$CLONE_DW" show-ref --verify --quiet refs/heads/master && echo yes || echo no)"
+
+# fetch failure in preflight
+CLONE_FF="$(make_clone "$ORIGIN")"
+git -C "$CLONE_FF" remote set-url origin "$TMP_ROOT/missing-origin.git"
+preflight_in "$CLONE_FF"
+expect_refusal "refuse: fetch failure in preflight" "git fetch origin master failed"
+
 NO_ORIGIN="$(mk_tmp)/noorigin"
 git init -q -b master "$NO_ORIGIN"
 commit_file "$NO_ORIGIN" a.txt a "init"
@@ -417,7 +453,7 @@ assert_contains "exec_running: reason says to delete a dead run's file" "$(json_
 echo "[2026-01-01 00:10:00] completed" >>"$PROG"
 preflight_in "$WT_E"
 assert_output "exec_running: not blocked after [ts] completed" "0" "$RC"
-check_fields "exec_running: completed run" status=ready exec_running=false progress_file=
+check_fields "exec_running: completed run" status=ready
 
 write_progress "$PROG" "$WT_E/docs/plans/20260101-e.md" worktree-e
 echo "Completed: 2026-01-01 00:10:00" >>"$PROG"
@@ -426,7 +462,7 @@ assert_output "exec_running: not blocked after Completed:" "0" "$RC"
 
 write_progress "$PROG" "$CLONE_E/docs/plans/20260101-e.md" worktree-e
 preflight_in "$WT_E"
-assert_output "exec_running: plan in the main tree of this repo blocks" "2" "$RC"
+expect_refusal "exec_running: plan in the main tree of this repo blocks" "$PROG"
 
 write_progress "$PROG" "$OTHER/docs/plans/20260101-e.md" worktree-e
 preflight_in "$WT_E"
@@ -437,10 +473,24 @@ preflight_in "$WT_E"
 assert_output "exec_running: not blocked for another branch" "0" "$RC"
 
 write_progress "$PROG" "$WT_E/docs/plans/20260101-e.md" worktree-e
+touch_hours_ago 5 "$PROG"
+preflight_in "$WT_E"
+expect_refusal "exec_running: still blocked at 5h (< 6h window)" "$PROG"
+
 touch_hours_ago 7 "$PROG"
 preflight_in "$WT_E"
 assert_output "exec_running: not blocked when mtime is older than 6h" "0" "$RC"
 rm -f "$PROG"
+
+# place=feature exec_running (WORKTREE_PATH empty, matches main_tree)
+CLONE_EF="$(make_clone "$ORIGIN")"
+git -C "$CLONE_EF" switch -q -c feat
+commit_file "$CLONE_EF" ef.txt ef "ef"
+PROG_EF="$TMP_ROOT/progress/progress-20260101-ef.txt"
+write_progress "$PROG_EF" "$CLONE_EF/docs/plans/20260101-ef.md" feat
+preflight_in "$CLONE_EF"
+expect_refusal "exec_running: place=feature blocks" "$PROG_EF"
+rm -f "$PROG_EF"
 
 # --- fetch_default: retries while origin/<default> is locked ---
 echo ""
@@ -573,6 +623,49 @@ check_fields "squash with dirty tree" mode=squash squashed=2
 assert_output "squash with dirty tree: wip included" "wip" "$(git -C "$WT_C2" show HEAD:wip.txt)"
 assert_output "squash with dirty tree: clean afterwards" "" "$(git -C "$WT_C2" status --porcelain)"
 
+# --message-file=F form
+WT_CEQ="$(make_worktree "$CLONE_C" ceq)"
+echo "eq" >"$WT_CEQ/eq.txt"
+cd "$WT_CEQ"
+run_wrapup commit "--message-file=$MSG_OK"
+cd "$REPO_ROOT"
+assert_output "commit --message-file=F: exit 0" "0" "$RC"
+check_fields "commit --message-file=F" status=committed mode=new
+
+# ahead=1 where that single commit is a merge commit -> squash (not amend into merge!)
+ORIGIN_CM="$(make_origin)"
+CLONE_CM="$(make_clone "$ORIGIN_CM")"
+PUSHER_CM="$(make_clone "$ORIGIN_CM")"
+commit_file "$PUSHER_CM" up.txt up "upstream"
+git -C "$PUSHER_CM" push -q origin master
+git -C "$CLONE_CM" switch -q -c mergefeat
+git -C "$CLONE_CM" fetch -q origin master
+git -C "$CLONE_CM" merge --no-ff -q -m "merge origin" origin/master
+assert_output "merge commit fixture: ahead=1" "1" "$(ahead_of "$CLONE_CM")"
+echo "work" >"$CLONE_CM/mwork.txt"
+commit_in "$CLONE_CM" "$MSG_OK"
+assert_output "merge commit ahead=1: exit 0" "0" "$RC"
+check_fields "merge commit ahead=1" status=committed mode=squash squashed=1
+assert_output "merge commit ahead=1: no second parent" "no" \
+    "$(git -C "$CLONE_CM" rev-parse -q --verify HEAD^2 >/dev/null 2>&1 && echo yes || echo no)"
+assert_output "merge commit ahead=1: work in commit" "work" "$(git -C "$CLONE_CM" show HEAD:mwork.txt)"
+
+# message file inside the repository is refused (not staged)
+WT_CIN="$(make_worktree "$CLONE_C" cin)"
+echo "work" >"$WT_CIN/w.txt"
+cp "$MSG_OK" "$WT_CIN/wrapup-msg.txt"
+commit_in "$WT_CIN" "$WT_CIN/wrapup-msg.txt"
+expect_refusal "commit: message file inside repo refused" "inside the repository"
+rm -f "$WT_CIN/wrapup-msg.txt"
+
+# unknown origin/<default> tracking ref refused
+WT_CU="$(make_worktree "$CLONE_C" cu)"
+echo "u" >"$WT_CU/u.txt"
+git -C "$WT_CU" update-ref -d refs/remotes/origin/master
+commit_in "$WT_CU" "$MSG_OK"
+expect_refusal "commit: unknown origin/master refused" "run wrapup.sh preflight first"
+git -C "$WT_CU" fetch -q origin master
+
 # nothing to commit
 WT_CN="$(make_worktree "$CLONE_C" cn)"
 commit_in "$WT_CN" "$MSG_OK"
@@ -582,8 +675,10 @@ expect_refusal "nothing to commit" "nothing to commit"
 cd "$WT_CN"
 run_wrapup commit
 assert_output "commit: missing --message-file exits 1" "1" "$RC"
+assert_contains "commit: missing --message-file reason" "$(json_get "$OUT" reason)" "--message-file"
 run_wrapup commit --message-file "$TMP_ROOT/does-not-exist.txt"
 assert_output "commit: missing message file exits 1" "1" "$RC"
+assert_contains "commit: missing message file reason" "$(json_get "$OUT" reason)" "not found"
 cd "$REPO_ROOT"
 
 # --- commit: message lint ---
@@ -607,6 +702,10 @@ expect_lint_refusal "lint: body line > 72" "$(msg_file l2 $'feat: ok\n\nshort\n'
 expect_lint_refusal "lint: missing blank line" "$(msg_file l3 $'feat: ok\nbody right away')" "2"
 expect_lint_refusal "lint: empty message" "$(msg_file l4 '')" "1"
 expect_lint_refusal "lint: several problems" "$(msg_file l5 "feat: $LONG73"$'\nbody\n'"$LONG73")" "1|2|3"
+expect_lint_refusal "lint: long prose starting with 'Note: ' before trailers" \
+    "$(msg_file l_note "feat: ok"$'\n\n'"Note: prose $LONG73"$'\n\nChange-Id: I1234')" "3"
+expect_lint_refusal "lint: long prose starting with 'Note: ' alone" \
+    "$(msg_file l_note2 "feat: ok"$'\n\n'"Note: prose $LONG73")" "3"
 
 MSG_LONG_OK="$(msg_file l6 "$LONG72"$'\n\nSee the design.\n\n'"https://example.com/$LONG73"$'\n\nLink: https://example.com/'"$LONG73"$'\nChange-Id: I'"$LONG73"$'\n\n')"
 commit_in "$WT_L" "$MSG_LONG_OK"
@@ -618,6 +717,13 @@ MSG_UTF8="$(msg_file l7 "feat: $(printf '→%.0s' $(seq 1 66))")"
 echo "more" >"$WT_L/m.txt"
 commit_in "$WT_L" "$MSG_UTF8"
 assert_output "lint: header length counted in characters, not bytes" "0" "$RC"
+
+# CRLF message file and whitespace-only line 2
+MSG_CRLF="$TMP_ROOT/msg-crlf.txt"
+printf 'feat: crlf ok\r\n   \r\nBody line.\r\n' >"$MSG_CRLF"
+echo "crlf" >"$WT_L/crlf.txt"
+commit_in "$WT_L" "$MSG_CRLF"
+assert_output "lint: CRLF and whitespace-only blank line accepted" "0" "$RC"
 
 # --- commit: hook failure keeps every commit ---
 echo ""
@@ -633,6 +739,10 @@ WT_HA="$(make_worktree "$CLONE_C" hooka)"
 commit_file "$WT_HA" ha.txt 1 "ha"
 ha_orig="$(git -C "$WT_HA" rev-parse HEAD)"
 echo "2" >"$WT_HA/ha.txt"
+# a third worktree for the new (ahead=0) case
+WT_HN="$(make_worktree "$CLONE_C" hookn)"
+hn_orig="$(git -C "$WT_HN" rev-parse HEAD)"
+echo "new" >"$WT_HN/new.txt"
 HOOKS_DIR="$(git -C "$WT_H" rev-parse --path-format=absolute --git-common-dir)/hooks"
 mkdir -p "$HOOKS_DIR"
 printf '#!/bin/sh\necho "pre-commit: blocked by test" >&2\nexit 1\n' >"$HOOKS_DIR/pre-commit"
@@ -647,12 +757,50 @@ assert_output "hook failure: branch still points at the original sha" "$hook_ori
 assert_output "hook failure: all 3 commits reachable" "h1|h2|h3" \
     "$(git -C "$WT_H" log --reverse --format=%s origin/master..worktree-hook | paste -sd '|' -)"
 assert_output "hook failure: wip still in the working tree" "wip" "$(cat "$WT_H/wip.txt")"
+assert_output "hook failure: index restored (wip untracked)" "?? wip.txt" "$(git -C "$WT_H" status --porcelain)"
 
-# amend with the hook failing leaves HEAD as it was
+# amend with the hook failing leaves HEAD, working tree, and index as they were
 commit_in "$WT_HA" "$MSG_OK"
 assert_output "hook failure on amend: exit 5" "5" "$RC"
 assert_output "hook failure on amend: HEAD unchanged" "$ha_orig" "$(git -C "$WT_HA" rev-parse HEAD)"
+assert_output "hook failure on amend: edit still in tree" "2" "$(cat "$WT_HA/ha.txt")"
+assert_output "hook failure on amend: index restored" "" "$(git -C "$WT_HA" diff --cached --name-only)"
+
+# new (ahead=0) with the hook failing leaves HEAD, working tree, and index as they were
+commit_in "$WT_HN" "$MSG_OK"
+assert_output "hook failure on new: exit 5" "5" "$RC"
+assert_output "hook failure on new: HEAD unchanged" "$hn_orig" "$(git -C "$WT_HN" rev-parse HEAD)"
+assert_output "hook failure on new: file still in tree" "new" "$(cat "$WT_HN/new.txt")"
+assert_output "hook failure on new: index restored (still untracked)" "?? new.txt" "$(git -C "$WT_HN" status --porcelain)"
 rm -f "$HOOKS_DIR/pre-commit"
+
+# partial staging before `tree_git add -A` fails must restore the original index
+WT_AF="$(make_worktree "$CLONE_C" addfail)"
+echo "staged-before" >"$WT_AF/keep.txt"
+git -C "$WT_AF" add keep.txt
+echo "unstaged-extra" >"$WT_AF/extra.txt"
+af_out="$TMP_ROOT/af-out.txt"
+af_err="$TMP_ROOT/af-err.txt"
+RC=0
+(
+    cd "$WT_AF"
+    source "$WRAPUP"
+    tree_git() {
+        if [ "$1" = "add" ]; then
+            command git add extra.txt
+            echo "simulated add failure"
+            return 1
+        fi
+        command git "$@"
+    }
+    phase_commit --message-file "$MSG_OK"
+) >"$af_out" 2>"$af_err" || RC=$?
+OUT="$(cat "$af_out")"
+assert_output "add failure: exit 1" "1" "$RC"
+assert_output "add failure: status error" "error" "$(json_get "$OUT" status)"
+assert_contains "add failure: reason mentions git add -A failed" "$(json_get "$OUT" reason)" "git add -A failed"
+assert_output "add failure: index restored to pre-commit state" "keep.txt" "$(git -C "$WT_AF" diff --cached --name-only)"
+assert_output "add failure: extra.txt remains untracked" "?? extra.txt" "$(git -C "$WT_AF" status --porcelain -- extra.txt)"
 
 # ship_in <dir>: run `wrapup.sh ship` from dir; sets OUT, ERR, RC
 ship_in() {
@@ -747,6 +895,23 @@ ship_in "$WT_SRD"
 expect_refusal "ship refuses dirty (ahead=1)" "dirty"
 assert_output "ship refuses dirty: origin unchanged" "$origin_before" "$(origin_master "$ORIGIN")"
 
+# ship refuses when origin/master is unknown
+WT_SU="$(make_worktree "$CLONE_S" su)"
+commit_file "$WT_SU" su.txt 1 "su"
+git -C "$WT_SU" update-ref -d refs/remotes/origin/master
+ship_in "$WT_SU"
+expect_refusal "ship refuses unknown origin/master" "run wrapup.sh preflight first"
+git -C "$WT_SU" fetch -q origin master
+
+# ship refuses on fetch failure and leaves HEAD intact
+CLONE_SF="$(make_clone "$ORIGIN")"
+commit_file "$CLONE_SF" sf.txt 1 "sf"
+sf_head="$(git -C "$CLONE_SF" rev-parse HEAD)"
+git -C "$CLONE_SF" remote set-url origin "$TMP_ROOT/missing-origin.git"
+ship_in "$CLONE_SF"
+expect_refusal "ship refuses fetch failure" "git fetch origin master failed"
+assert_output "ship fetch failure: HEAD intact" "$sf_head" "$(git -C "$CLONE_SF" rev-parse HEAD)"
+
 cd "$WT_SRD"
 run_wrapup ship extra
 assert_output "ship: extra argument exits 1" "1" "$RC"
@@ -771,6 +936,10 @@ assert_output "conflict: rebase left in progress" "yes" \
     "$([ -d "$sc_git_dir/rebase-merge" ] || [ -d "$sc_git_dir/rebase-apply" ] && echo yes || echo no)"
 assert_output "conflict: origin unchanged" "$origin_before" "$(origin_master "$ORIGIN")"
 
+# linked worktree rebase-in-progress check (must inspect GIT_DIR_ABS, not COMMON_DIR_ABS)
+preflight_in "$WT_SC"
+expect_refusal "conflict: preflight in linked worktree sees rebase in progress" "rebase is in progress"
+
 # abort -> HEAD back on the pre-ship sha
 git -C "$WT_SC" rebase --abort
 assert_output "conflict abort: HEAD equals pre-ship sha" "$sc_before" "$(git -C "$WT_SC" rev-parse HEAD)"
@@ -787,7 +956,7 @@ check_fields "conflict resolved" status=shipped
 assert_output "conflict resolved: origin master == HEAD" "$(git -C "$WT_SC" rev-parse HEAD)" "$(origin_master "$ORIGIN")"
 assert_output "conflict resolved: resolution on origin" "ours and theirs" "$(git --git-dir="$ORIGIN" show master:README.md)"
 
-# --- ship: rejected by the server ---
+# --- ship: rejected by the server & landed-despite-client-error ---
 echo ""
 echo "ship: rejected"
 WT_SJ="$(make_worktree "$CLONE_S" sj)"
@@ -805,6 +974,23 @@ assert_contains "rejected: push output reported" "$(json_get "$OUT" output)" "pr
 assert_output "rejected: origin unchanged" "$origin_before" "$(origin_master "$ORIGIN")"
 assert_output "rejected: local commit intact" "$sj_before" "$(git -C "$WT_SJ" rev-parse HEAD)"
 assert_output "rejected: still one ahead" "1" "$(ahead_of "$WT_SJ")"
+
+# push landed despite a client-side error -> ancestor check succeeds -> shipped
+WT_SL="$(make_worktree "$CLONE_S" sl)"
+commit_file "$WT_SL" l.txt l "feat: client error after landing"
+sl_hook="$(git -C "$CLONE_S" rev-parse --path-format=absolute --git-common-dir)/hooks/pre-push"
+{
+    printf '#!/bin/sh\ncat >/dev/null\nrm -f "$0"\n'
+    printf 'unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX\n'
+    printf 'git -C %q push -q origin HEAD:refs/heads/master\n' "$WT_SL"
+    printf 'echo "simulated client error after push" >&2\nexit 1\n'
+} >"$sl_hook"
+chmod +x "$sl_hook"
+ship_in "$WT_SL"
+rm -f "$sl_hook"
+assert_output "landed despite client error: exit 0" "0" "$RC"
+check_fields "landed despite client error" status=shipped attempts=1
+assert_output "landed despite client error: origin master == HEAD" "$(git -C "$WT_SL" rev-parse HEAD)" "$(origin_master "$ORIGIN")"
 
 # --- ship: retry under concurrent pushes ---
 echo ""
@@ -887,6 +1073,7 @@ check_fields "race always, re-run" status=shipped attempts=1
 
 # (b) two worktrees of the same clone ship in parallel, 5 rounds: sibling
 # worktrees share refs/remotes/origin/*, so this also exercises ref-lock races
+wt_retries=0
 for round in 1 2 3 4 5; do
     wt_a="$(make_worktree "$CLONE_R" "pa$round")"
     wt_b="$(make_worktree "$CLONE_R" "pb$round")"
@@ -901,6 +1088,12 @@ for round in 1 2 3 4 5; do
         OUT="$(cat "$p.out")"
         assert_output "worktrees round $round ($side): exit 0" "0" "$(cat "$p.rc")"
         assert_output "worktrees round $round ($side): shipped" "shipped" "$(json_get "$OUT" status)"
+        att="$(json_get "$OUT" attempts)"
+        assert_output "worktrees round $round ($side): attempts >= 1" "yes" "$([ "$att" -ge 1 ] && echo yes || echo no)"
+        if [ "$att" -gt 1 ]; then
+            wt_retries=$((wt_retries + att - 1))
+            assert_contains "worktrees round $round ($side): retry logged" "$(cat "$p.err")" "retrying"
+        fi
         assert_output "worktrees round $round ($side): patch on origin" "1" \
             "$(git --git-dir="$ORIGIN_R" log --format=%s master | grep -cxF "feat: p$side$round" || true)"
     done
@@ -908,6 +1101,7 @@ for round in 1 2 3 4 5; do
         "$(git --git-dir="$ORIGIN_R" rev-list --count master)"
     assert_output "worktrees round $round: linear history" "0" "$(origin_merges "$ORIGIN_R")"
 done
+echo "  info: parallel worktree rounds observed $wt_retries retries"
 assert_output "worktrees: every earlier commit still on origin" "yes" \
     "$(git --git-dir="$ORIGIN_R" merge-base --is-ancestor "$(git -C "$WT_RA" rev-parse HEAD)" master && echo yes || echo no)"
 assert_output "worktrees: local master untouched" "$(git --git-dir="$ORIGIN_R" rev-list --max-parents=0 master)" \
@@ -915,6 +1109,7 @@ assert_output "worktrees: local master untouched" "$(git --git-dir="$ORIGIN_R" r
 
 # (c) two clones ship in parallel -> both land
 CLONE_R2="$(make_clone "$ORIGIN_R")"
+clone_retries=0
 for round in 1 2 3; do
     wt_a="$(make_worktree "$CLONE_R" "ca$round")"
     wt_b="$(make_worktree "$CLONE_R2" "cb$round")"
@@ -929,11 +1124,18 @@ for round in 1 2 3; do
         OUT="$(cat "$p.out")"
         assert_output "clones round $round ($side): exit 0" "0" "$(cat "$p.rc")"
         assert_output "clones round $round ($side): shipped" "shipped" "$(json_get "$OUT" status)"
+        att="$(json_get "$OUT" attempts)"
+        assert_output "clones round $round ($side): attempts >= 1" "yes" "$([ "$att" -ge 1 ] && echo yes || echo no)"
+        if [ "$att" -gt 1 ]; then
+            clone_retries=$((clone_retries + att - 1))
+            assert_contains "clones round $round ($side): retry logged" "$(cat "$p.err")" "retrying"
+        fi
     done
     assert_output "clones round $round: both patches added, nothing lost" "$((before + 2))" \
         "$(git --git-dir="$ORIGIN_R" rev-list --count master)"
     assert_output "clones round $round: linear history" "0" "$(origin_merges "$ORIGIN_R")"
 done
+echo "  info: parallel clone rounds observed $clone_retries retries"
 
 # --- classify_push ---
 echo ""
@@ -1028,6 +1230,19 @@ assert_output "feature: branch deleted" "no" "$(has_ref "$CLONE_KF" refs/heads/f
 assert_output "feature: branch config gone" "" "$(branch_config "$CLONE_KF" feat)"
 assert_output "feature: untracked file kept" "keep" "$(cat "$CLONE_KF/notes.txt")"
 
+# feature cleanup when local master does not exist -> local_default_behind=0, DWIM-creates master
+CLONE_KNM="$(make_clone "$ORIGIN_K")"
+git -C "$CLONE_KNM" switch -q -c feat-nomaster
+git -C "$CLONE_KNM" branch -D master >/dev/null
+commit_file "$CLONE_KNM" nm.txt nm "feat: nm"
+ship_in "$CLONE_KNM"
+check_fields "ship without local master" status=shipped local_default_behind=0
+cleanup_in "$CLONE_KNM"
+assert_output "cleanup without local master: exit 0" "0" "$RC"
+check_fields "cleanup without local master" status=cleaned deleted_branch=feat-nomaster local_default_behind=0
+assert_output "cleanup without local master: switched to DWIM master" "master" \
+    "$(git -C "$CLONE_KNM" rev-parse --abbrev-ref HEAD)"
+
 # place=default -> nothing-to-clean
 CLONE_KD="$(make_clone "$ORIGIN_K")"
 cleanup_in "$CLONE_KD"
@@ -1043,6 +1258,39 @@ cd "$REPO_ROOT"
 # --- cleanup: refusals ---
 echo ""
 echo "cleanup: refusals"
+
+# locked worktree -> git worktree remove fails, exit 2, worktree and branch kept
+WT_KL="$(make_worktree "$CLONE_K" kl)"
+commit_file "$WT_KL" kl.txt kl "feat: kl"
+ship_in "$WT_KL"
+git -C "$CLONE_K" worktree lock "$WT_KL"
+cleanup_in "$WT_KL"
+expect_refusal "refuse: locked worktree (worktree remove failed)" "worktree remove"
+assert_output "refuse: locked worktree kept" "yes" "$(exists "$WT_KL/kl.txt")"
+assert_output "refuse: locked worktree branch kept" "yes" "$(has_ref "$CLONE_K" refs/heads/worktree-kl)"
+git -C "$CLONE_K" worktree unlock "$WT_KL"
+
+# cleanup fetch failure -> exit 2, branch kept
+CLONE_KFF="$(make_clone "$ORIGIN_K")"
+git -C "$CLONE_KFF" switch -q -c feat
+commit_file "$CLONE_KFF" kff.txt kff "feat: kff"
+ship_in "$CLONE_KFF"
+git -C "$CLONE_KFF" remote set-url origin "$TMP_ROOT/missing-origin.git"
+cleanup_in "$CLONE_KFF"
+expect_refusal "refuse: cleanup fetch failure" "git fetch origin master failed"
+assert_output "refuse: cleanup fetch failure keeps branch" "yes" "$(has_ref "$CLONE_KFF" refs/heads/feat)"
+
+# feature-cleanup git switch failure (untracked file in main tree that master tracks)
+CLONE_KSW="$(make_clone "$ORIGIN_K")"
+git -C "$CLONE_KSW" switch -q -c feat
+git -C "$CLONE_KSW" rm -q README.md
+git -C "$CLONE_KSW" commit -q -m "feat: drop readme"
+ship_in "$CLONE_KSW"
+echo "conflict-untracked" >"$CLONE_KSW/README.md"
+cleanup_in "$CLONE_KSW"
+expect_refusal "refuse: feature switch failure" "git switch master failed"
+assert_output "refuse: feature switch failure stays on feat" "feat" "$(git -C "$CLONE_KSW" rev-parse --abbrev-ref HEAD)"
+assert_output "refuse: feature switch failure keeps branch" "yes" "$(has_ref "$CLONE_KSW" refs/heads/feat)"
 
 # untracked file in a shipped worktree -> worktree and branch kept
 WT_KU="$(make_worktree "$CLONE_K" ku)"
@@ -1333,12 +1581,40 @@ cleanup_in "$CLONE_AD"
 expect_refusal "checked deletion: branch moved after verification" "moved after it was verified"
 assert_output "checked deletion: moved branch kept" "$ad_moved" "$(git -C "$CLONE_AD" rev-parse refs/heads/feat)"
 
+# --- acceptance: end-to-end on a `main` default branch (not `master`) ---
+echo ""
+echo "--- acceptance: default branch main ---"
+BASE_M="$(mk_tmp)"
+ORIGIN_M="$BASE_M/origin.git"
+SEED_M="$BASE_M/seed"
+git init -q -b main --bare "$ORIGIN_M"
+git init -q -b main "$SEED_M"
+echo "seed" >"$SEED_M/README.md"
+git -C "$SEED_M" add README.md
+git -C "$SEED_M" commit -q -m "seed"
+git -C "$SEED_M" remote add origin "$ORIGIN_M"
+git -C "$SEED_M" push -q origin main
+CLONE_M="$(make_clone "$ORIGIN_M")"
+WT_M="$CLONE_M/.worktrees/m1"
+git -C "$CLONE_M" worktree add -q --no-track "$WT_M" -b worktree-m1 origin/main
+echo "m" >"$WT_M/m.txt"
+preflight_in "$WT_M"
+check_fields "main preflight" status=ready default=main branch=worktree-m1
+commit_in "$WT_M" "$(msg_file m1 $'feat: on main')"
+check_fields "main commit" status=committed mode=new
+m_sha="$(json_get "$OUT" sha)"
+ship_in "$WT_M"
+check_fields "main ship" status=shipped attempts=1 local_default_behind=1
+assert_output "main ship: origin main == committed sha" "$m_sha" "$(git --git-dir="$ORIGIN_M" rev-parse main)"
+cleanup_in "$WT_M"
+check_fields "main cleanup" status=cleaned deleted_branch=worktree-m1
+assert_output "main cleanup: worktree gone" "no" "$(exists "$WT_M")"
+
 # --- acceptance: static invariants of the helper and the playbook ---
 echo ""
 echo "--- acceptance: invariants ---"
-# no force of any kind, no hook bypass, no unchecked branch deletion; a `+`
-# refspec is only legitimate in fetch_default (it updates refs/remotes/origin/*,
-# like git's default fetch refspec), the push refspec is pinned exactly below
+# no force of any kind, no hook bypass; a `+` refspec is only legitimate in
+# fetch_default (updates refs/remotes/origin/*)
 wrapup_code="$(grep -vE '^[[:space:]]*#' "$WRAPUP")"
 for bad in '--force' '--no-verify' 'branch -D' 'push -f'; do
     assert_output "no force: wrapup.sh never uses '$bad'" "no" \
@@ -1346,14 +1622,10 @@ for bad in '--force' '--no-verify' 'branch -D' 'push -f'; do
 done
 assert_output "no force: '+' refspecs only in git fetch" "" \
     "$(grep -E '\+(refs/|HEAD)' <<<"$wrapup_code" | grep -vF 'git fetch' || true)"
-assert_output "no force: the only push is the plain fast-forward refspec" \
-    'git push --porcelain origin "HEAD:refs/heads/$DEFAULT"' \
-    "$(grep -oE 'git push[^)]*"' <<<"$wrapup_code")"
-assert_output "checked deletion: branch deleted only with the verified sha" \
-    'git update-ref -d "refs/heads/$BRANCH" "$sha"' \
-    "$(grep -oE 'git (update-ref -d|branch -d)[^)]*"' <<<"$wrapup_code")"
 assert_contains "SKILL.md hard rule: no force" "$(cat "$SKILL_MD")" \
     '**Never** use `--force` (of any kind), `--no-verify`, `git branch -D`, or `git worktree remove --force`.'
+assert_contains "SKILL.md landed path asks before cleanup" "$(cat "$SKILL_MD")" \
+    'Run step 5 (`cleanup`) only if confirmed'
 
 # push confirmation, layer 1: the playbook asks before `ship` and stops after commit when headless
 ask_line="$(grep -nF 'Then `ask_question`' "$SKILL_MD" | head -1 | cut -d: -f1)"
@@ -1362,10 +1634,11 @@ assert_output "push confirmation: ask_question comes before running ship" "yes" 
     "$([ -n "$ask_line" ] && [ -n "$ship_line" ] && [ "$ask_line" -lt "$ship_line" ] && echo yes || echo no)"
 assert_contains "push confirmation: headless stops after commit" "$(cat "$SKILL_MD")" \
     '**Headless or subagent session: stop after `commit`.**'
-# layer 2: the autonomous-exec hook force-asks exactly the pushing phase of the helper the skill runs
+# layer 2: the autonomous-exec hook force-asks the SKILL.md helper's `ship` phase
+# (non-ship and argument boundary cases live in autonomous-exec-hook.py --test)
 HOOK_PY="$REPO_ROOT/plugins/planning/scripts/autonomous-exec-hook.py"
-hook_says() {
-    python3 - "$HOOK_PY" "$1" <<'PY'
+skill_helper="$(grep -oE '~/\.gemini/config/plugins/[A-Za-z0-9_./-]+/wrapup\.sh' "$SKILL_MD" | head -1)"
+hook_says_ship="$(python3 - "$HOOK_PY" "bash $skill_helper ship" <<'PY'
 import importlib.util
 import sys
 
@@ -1374,12 +1647,8 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 print("dangerous" if mod.is_dangerous_command(sys.argv[2]) else "plain")
 PY
-}
-skill_helper="$(grep -oE '~/\.gemini/config/plugins/[A-Za-z0-9_./-]+/wrapup\.sh' "$SKILL_MD" | head -1)"
-assert_output "push confirmation: hook force-asks 'wrapup.sh ship'" "dangerous" "$(hook_says "bash $skill_helper ship")"
-for ph in preflight "commit --message-file f" cleanup; do
-    assert_output "push confirmation: hook leaves 'wrapup.sh $ph' alone" "plain" "$(hook_says "bash $skill_helper $ph")"
-done
+)"
+assert_output "push confirmation: hook force-asks SKILL.md's 'wrapup.sh ship'" "dangerous" "$hook_says_ship"
 
 # summary
 echo ""

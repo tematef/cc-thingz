@@ -53,7 +53,7 @@ Exit codes:
 | 2 | refused — a precondition failed (`status: refused`, `reason`; `files` lists blocking files when there are any; a lint refusal lists `lines`) | act on `reason` (see the flow), otherwise report it and stop |
 | 3 | rebase conflict (`status: conflict`, `files`); the rebase is left in progress | step 4 |
 | 4 | push rejected for a non-retryable reason, or retries exhausted (`status: rejected`, `reason`, `attempts`, `output`); the local commit is intact | report `reason` and `output` and stop; re-running wrapup later resumes at `ship` |
-| 5 | a commit hook failed (`reason` carries the hook output); HEAD is back on the original commit, no commits lost | fix what the hook reports, re-run `commit`; never `--no-verify` |
+| 5 | a commit hook failed (`reason` carries the hook output); tree, index, and HEAD are restored, no commits lost | fix what the hook reports, re-run `commit`; never `--no-verify` |
 
 ## Flow
 
@@ -61,32 +61,45 @@ Exit codes:
 
 Run `wrapup.sh preflight`.
 
-- `status: landed` — the branch tip is already in `origin/<default>` (a previous run shipped it and cleanup was
-  blocked or never ran). Go straight to step 5 (headless or subagent session: report it and stop).
+- `status: landed` — the branch tip is already in `origin/<default>` (either a previous run shipped it and cleanup was
+  blocked/skipped, or the branch has no commits of its own). In a headless or subagent session, report it and stop
+  (see **Headless sessions**). Otherwise, confirm before deleting:
+  - If `place` is `worktree`: run `git status --porcelain --ignored` and list any `!!` ignored files that will be
+    deleted with the worktree, then `ask_question` ("Remove worktree `<worktree_path>` and delete branch `<branch>`?";
+    options: `"Clean up (Recommended)"`, `"Keep worktree — stop here"`).
+  - If `place` is `feature`: `ask_question` ("Switch back to `<default>` and delete branch `<branch>`?"; options:
+    `"Clean up (Recommended)"`, `"Keep branch — stop here"`).
+  - Run step 5 (`cleanup`) only if confirmed; otherwise stop.
 - exit 2 — report `reason` and stop. Typical: not git, detached HEAD, a rebase/merge/cherry-pick in progress, no
-  `origin`, a bare main repository, nothing to ship on `<default>`, or an `exec` run on this branch still in
-  progress (the reason names its progress file; delete that file only if the user confirms the run is dead).
-- `status: ready` — continue. If `ahead` is 1 and `dirty` is false, the patch already exists (e.g. a previous run
-  stopped at the push question): skip to step 3.
+  `origin`, a bare main repository, linked worktree with `<default>` checked out, nothing to ship on `<default>`, or an
+  `exec` run on this branch still in progress (the reason names its progress file; delete that file only if the user
+  confirms the run is dead).
+- `status: ready` — continue. When `ahead` ≥ 1, review `ahead_log`: if any commit ahead is not this session's work
+  (e.g. unpushed local `<default>` commits an in-place branch inherited), stop and tell the user instead of amending,
+  squashing, or shipping them. If `ahead` is 1 and `dirty` is false, the patch already exists (e.g. a previous run
+  stopped at the push question): inspect `git log -1 --format=%B` — if it meets **Message rules**, stop and report
+  the commit in a headless or subagent session (see **Headless sessions**) or skip to step 3 interactively;
+  otherwise go to step 2 to reword it.
 
 ### 2. Commit
 
-Needed when `dirty` is true or `ahead` ≠ 1.
+Needed when `dirty` is true, `ahead` ≠ 1, or an `ahead` = 1 message needs rewording.
 
-1. When `ahead` > 1, show the `ahead_log` subjects: they will be squashed into one commit. If any of them is not
-   this session's work (e.g. unpushed local `<default>` commits an in-place branch inherited), stop and tell the
-   user instead of squashing them in.
+1. When `ahead` > 1, show the `ahead_log` subjects so the user sees what will be squashed into one commit.
 2. Write the commit message (see **Message rules**) with `write_to_file` to
    `<artifact-dir>/scratch/wrapup-msg.txt` — your artifact directory, never inside the repository (`commit` stages
-   everything in the tree with `git add -A`).
+   everything in the tree with `git add -A` and refuses a message file inside the tree).
 3. Run `wrapup.sh commit --message-file <artifact-dir>/scratch/wrapup-msg.txt`.
    - exit 2 with `lines` — the message failed the lint (header ≤ 72 chars, blank line 2 before a body, body lines
-     ≤ 72 chars except trailers and URL-only lines); fix those lines and re-run.
+     ≤ 72 chars except trailers in the final paragraph and URL-only lines); fix those lines and re-run.
    - exit 5 — a commit hook failed; fix what it reports in the tree and re-run `commit`.
 
-Headless or subagent session: stop here and report the commit (`mode`, `sha`, subject).
+Headless or subagent session: stop here and report the commit (`mode`, `sha`, subject) — see **Headless sessions**.
 
 ### 3. Confirm the push
+
+Headless or subagent session: stop before `ask_question` and `ship` even when step 2 was skipped — see **Headless
+sessions**.
 
 Show the commit subject and `git show --stat HEAD`. When `place` is `worktree`, also run
 `git status --porcelain --ignored` and list its `!!` entries: those ignored files are deleted with the worktree at
@@ -96,7 +109,8 @@ cleanup. Then `ask_question`:
 - options: "Push and clean up (Recommended)", "Don't push — stop here"
 
 On "Don't push", stop and report: the commit stays local, and running wrapup again resumes at this question. Never
-run `ship` without this confirmation; the autonomous-exec hook force-asks `wrapup.sh ship` on top of it.
+run `ship` without this confirmation; when the `planning` plugin is installed, its `autonomous-exec-hook` also
+force-asks `wrapup.sh ship`.
 
 ### 4. Ship
 
@@ -108,7 +122,8 @@ Run `wrapup.sh ship`.
   compatible), resolve the markers, `git add` the files, run `GIT_EDITOR=true git rebase --continue`, then re-run
   `wrapup.sh ship`. If it is not clear, run `git rebase --abort` (HEAD returns to the pre-ship commit), report the
   conflicting files and stop.
-- exit 2 — the tree is dirty or not exactly one commit ahead: go back to step 2.
+- exit 2 — if `reason` says the tree is dirty or not exactly one commit ahead, go back to step 2; otherwise (e.g.
+  `git fetch` failed) report `reason` and stop.
 - exit 4 — report `reason` and `output` and stop (e.g. a server hook rejected the push).
 
 ### 5. Cleanup
@@ -129,7 +144,7 @@ Then report in a few lines:
 - the removed worktree and the deleted branch
 - `deleted_ignored`: ignored files that went with the worktree, if any
 - `local_default_behind`: when > 0, the local `<default>` is that many commits behind `origin/<default>`
-  (wrapup never moves it from a worktree; `git -C <main_tree> pull --ff-only` updates it)
+  (wrapup never moves it from a worktree or a feature branch; `git -C <main_tree> pull --ff-only` updates it)
 - when preflight reported `remote_branch: true`: `origin/<branch>` still exists and was left alone
 
 ## Message rules

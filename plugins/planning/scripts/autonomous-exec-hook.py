@@ -66,7 +66,7 @@ DANGEROUS_PATTERNS = [
     re.compile(r"\bdd\s+if=", re.MULTILINE),
     re.compile(r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:ba|z)?sh\b", re.MULTILINE),
     # wrapup's `ship` phase pushes to the default branch: always confirm, even in Tier 2
-    re.compile(r"\bwrapup\.sh\b[^\n;&|]*\bship\b", re.MULTILINE),
+    re.compile(r"\bwrapup\.sh[\"']?\s+ship(?=$|[\s;&|])", re.MULTILINE),
 ]
 
 # Anchored cc-thingz & revmux plugin helper scripts
@@ -1296,8 +1296,11 @@ def run_tests() -> int:
     wrapup_cases = [
         (f"bash {wrapup_script} ship", True),
         (f"cd /path/to/project/.worktrees/fix-1 && bash {wrapup_script} ship 2>&1 | tail -20", True),
+        (f"bash {wrapup_script} preflight && bash {wrapup_script} ship", True),
         (f"bash {wrapup_script} preflight", False),
         (f"bash {wrapup_script} commit --message-file f", False),
+        (f"bash {wrapup_script} commit --message-file /x/ship-msg.txt", False),
+        (f"bash {wrapup_script} preflight; echo ship", False),
         (f"bash {wrapup_script} cleanup", False),
     ]
     for wrapup_cmd, must_force_ask in wrapup_cases:

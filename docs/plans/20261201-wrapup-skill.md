@@ -74,7 +74,7 @@
 - **Helpers**:
   - `fetch_default`: `git fetch origin <default>`; on `cannot lock ref`, sleep 1 and retry (max 3)
   - `exec_running <branch>`: any file matching `${WRAPUP_PROGRESS_GLOB:-/tmp/progress-*.txt}` with mtime < 6h whose header has `Branch: <branch>`, whose `Plan:` path lies under this repo's `main_tree` or `worktree_path`, and that has no line matching `^(\[[^]]*\] )?completed$` or `^Completed:`; prints the blocking file path
-- **`preflight`** JSON: `{"status":"ready|landed","vcs","place":"worktree|feature|default","branch","default","main_tree","worktree_path","ahead","ahead_log":[…subjects],"behind","dirty","head_subject","remote_branch","exec_running","progress_file"}`
+- **`preflight`** JSON: `{"status":"ready|landed","vcs","place":"worktree|feature|default","branch","default","main_tree","worktree_path","ahead","ahead_log":[…subjects],"behind","dirty","head_subject","remote_branch"}` (note: `exec_running` and `progress_file` omitted on success since an active exec run refuses earlier)
   - paths: `git rev-parse --path-format=absolute --git-dir --git-common-dir --show-toplevel`; place = `worktree` when git-dir ≠ common-dir, else `default` when `branch == default`, else `feature`; `main_tree` = first entry of `git worktree list --porcelain`
   - `fetch_default` first; `ahead`/`behind` against `origin/<default>`
   - `status=landed` when `ahead=0`, clean, `place≠default`, and `git merge-base --is-ancestor HEAD origin/<default>`
@@ -244,7 +244,7 @@
 - [x] README.md: add `wrapup` row to the workflow table and a short note on the model (one patch, own tree only, local `<default>` untouched from worktrees, no force, ignored files deleted on cleanup); mention the new hook pattern in the Hooks section
 - [x] `plugins/planning/references/usage.md`: worktrees now branch from `origin/<default>` with `--no-track`; completion suggests `wrapup`
 - [x] update `.agents/AGENTS.md` only if a new convention emerged (no new convention: wrapup rules are skill-specific and live in its SKILL.md; AGENTS.md unchanged)
-- [x] move this plan to the `completed/` directory next to it (left in place: the exec harness moves it at completion)
+- [ ] move this plan to the `completed/` directory next to it (⚠️ deferred: the exec harness moves it at completion)
 
 ## Post-Completion
 *Items requiring manual intervention or external systems - no checkboxes, informational only*

@@ -121,15 +121,20 @@ class ExecWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(case_a, "No Case A worktree instruction found")
         line = case_a.group()
         self.assertIn("`git fetch origin <default>`", line)
+        self.assertIn("git rev-list --count origin/<default>..HEAD", line)
+        self.assertIn("DIFF_BASE = origin/<default>", line)
         commands = re.findall(r"`(git worktree add[^`]*)`", line)
         self.assertTrue(commands, "No git worktree add command in Case A")
         primary = commands[0]
         self.assertIn("--no-track", primary)
         self.assertTrue(primary.endswith(" origin/<default>"), primary)
         self.assertIn("-b worktree-<name>", primary)
-        # fallback to the current HEAD when there is no origin or the fetch fails
-        self.assertIn("fall back to the current HEAD", line)
+        # fallback to the current HEAD when local <default> is ahead, no origin, or fetch fails
+        self.assertIn("fall back to the current `HEAD`", line)
         self.assertIn("`git worktree add .worktrees/<name> -b worktree-<name>`", line)
+        for step_num in (7, 9, 12):
+            self.assertIn("DIFF_BASE", self.step(step_num))
+        self.assertIn("run wrapup to land it", section)
 
     def test_move_to_worktree_unchanged(self):
         section = self.step(2)
@@ -185,6 +190,39 @@ class ExecWorkflowTests(unittest.TestCase):
             self.assertNotEqual(upstream.returncode, 0, "worktree branch must not track")
             self.assertEqual(git(clone, "branch", "--show-current"), "master")
             self.assertNotEqual(git(clone, "rev-parse", "master"), ahead)
+
+            # DIFF_BASE = origin/master excludes unrelated upstream commit b.txt from branch diff
+            (worktree / "feat.txt").write_text("f\n")
+            git(worktree, "add", "feat.txt")
+            git(worktree, "commit", "-qm", "feature change")
+            self.assertEqual(git(worktree, "diff", "--name-only", "origin/master...HEAD"), "feat.txt")
+            self.assertIn("b.txt", git(worktree, "diff", "--name-only", "master...HEAD"))
+
+            # fallback 1: local <default> has an unpushed plan commit (make-plan -> exec)
+            local_plan_clone = Path(work) / "local-plan"
+            git(work, "clone", "-q", str(origin), str(local_plan_clone))
+            plans_dir = local_plan_clone / "docs/plans"
+            plans_dir.mkdir(parents=True)
+            (plans_dir / "20260101-p.md").write_text("# Plan\n")
+            git(local_plan_clone, "add", "docs/plans/20260101-p.md")
+            git(local_plan_clone, "commit", "-qm", "docs: add p implementation plan")
+            ahead_count = int(git(local_plan_clone, "rev-list", "--count", "origin/master..HEAD"))
+            self.assertGreater(ahead_count, 0)
+            fallback_cmd = re.findall(r"`(git worktree add[^`]*)`", line)[-1]
+            fb_args = shlex.split(fallback_cmd.replace("<name>", "plan"))
+            git(local_plan_clone, *fb_args[1:])
+            self.assertTrue((local_plan_clone / ".worktrees/plan/docs/plans/20260101-p.md").is_file())
+
+            # fallback 2: clone with no origin remote branches from current HEAD
+            no_origin = Path(work) / "no-origin"
+            git(work, "init", "-q", "-b", "master", str(no_origin))
+            (no_origin / "x.txt").write_text("x\n")
+            git(no_origin, "add", "x.txt")
+            git(no_origin, "commit", "-qm", "init")
+            head_sha = git(no_origin, "rev-parse", "HEAD")
+            fb_args2 = shlex.split(fallback_cmd.replace("<name>", "local"))
+            git(no_origin, *fb_args2[1:])
+            self.assertEqual(git(no_origin / ".worktrees/local", "rev-parse", "HEAD"), head_sha)
 
     def test_completion_suggests_wrapup(self):
         section = self.step(13)
