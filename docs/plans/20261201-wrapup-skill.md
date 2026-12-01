@@ -217,10 +217,10 @@
 - Create: `plugins/workflow/skills/wrapup/SKILL.md`
 - Modify: `tests/test-wrapup.sh`
 
-- [ ] write SKILL.md: frontmatter (`name: wrapup`, description with triggers "wrapup", "wrap up", "ship it", "land this", "finish the branch"; `allowed-tools` incl. `run_command`, `write_to_file`, `view_file`, `ask_question`), byte-identical `## When no one can answer` section first, the 5-step flow and message rules from Technical Details, explicit push confirmation before `ship`, `landed` → cleanup resume path
-- [ ] add hard rules: own tree only; never `--force`, `--no-verify`, `branch -D`, `worktree remove --force`; push only via `wrapup.sh ship`; `GIT_EDITOR=true` for `rebase --continue`; on headless stop after `commit`; warn that ignored files in the worktree are deleted
-- [ ] add tests in `tests/test-wrapup.sh`: every `wrapup.sh <phase>` named in SKILL.md is implemented; the script path in SKILL.md resolves to the shipped file
-- [ ] run `bash tests/test-headless-fallback.sh`, `python3 .github/scripts/check-frontmatter.py .`, `bash tests/test-wrapup.sh` - must pass before task 9
+- [x] write SKILL.md: frontmatter (`name: wrapup`, description with triggers "wrapup", "wrap up", "ship it", "land this", "finish the branch"; `allowed-tools` incl. `run_command`, `write_to_file`, `view_file`, `ask_question`), byte-identical `## When no one can answer` section first, the 5-step flow and message rules from Technical Details, explicit push confirmation before `ship`, `landed` → cleanup resume path
+- [x] add hard rules: own tree only; never `--force`, `--no-verify`, `branch -D`, `worktree remove --force`; push only via `wrapup.sh ship`; `GIT_EDITOR=true` for `rebase --continue`; on headless stop after `commit`; warn that ignored files in the worktree are deleted
+- [x] add tests in `tests/test-wrapup.sh`: every `wrapup.sh <phase>` named in SKILL.md is implemented; the script path in SKILL.md resolves to the shipped file
+- [x] run `bash tests/test-headless-fallback.sh`, `python3 .github/scripts/check-frontmatter.py .`, `bash tests/test-wrapup.sh` - must pass before task 9
 
 ### Task 9: exec integration tweaks
 

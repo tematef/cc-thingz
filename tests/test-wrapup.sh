@@ -1231,6 +1231,41 @@ assert_output "worktree_excludes: main tree" ":(top,exclude,literal).worktrees/w
 assert_output "worktree_excludes: from a linked worktree" "" "$(excl "$WT_NW")"
 assert_output "worktree_excludes: none" "" "$(excl "$(make_clone "$ORIGIN_N")")"
 
+echo ""
+echo "--- SKILL.md playbook ---"
+
+SKILL_MD="$WRAPUP_DIR/SKILL.md"
+assert_output "SKILL.md exists" "yes" "$(exists "$SKILL_MD")"
+assert_output "SKILL.md frontmatter name" "name: wrapup" "$(sed -n 2p "$SKILL_MD")"
+
+# every script path the skill runs resolves to a file shipped in this repo:
+# ~/.gemini/config/plugins/<plugin>/<rest> -> plugins/<plugin>/<rest>
+skill_paths="$(grep -oE '~/\.gemini/config/plugins/[A-Za-z0-9_./-]+\.sh' "$SKILL_MD" | sort -u)"
+assert_contains "SKILL.md names the wrapup.sh path" "$skill_paths" \
+    "~/.gemini/config/plugins/workflow/skills/wrapup/scripts/wrapup.sh"
+while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    assert_output "SKILL.md path resolves: $p" "yes" "$(exists "$REPO_ROOT/plugins/${p#\~/.gemini/config/plugins/}")"
+done <<<"$skill_paths"
+
+# every `wrapup.sh <phase>` the skill names is a phase the script implements;
+# the phases run in an empty dir outside any repo, so they refuse without side effects
+skill_phases="$(grep -oE 'wrapup\.sh [a-z][a-z-]*' "$SKILL_MD" | awk '{print $2}' | sort -u)"
+for want in preflight commit ship cleanup; do
+    assert_output "SKILL.md names phase $want" "yes" "$(grep -qxF "$want" <<<"$skill_phases" && echo yes || echo no)"
+done
+NOREPO="$(mk_tmp)"
+while IFS= read -r ph; do
+    [ -n "$ph" ] || continue
+    assert_output "phase '$ph' is dispatched in wrapup.sh" "yes" \
+        "$(grep -qE "^    $ph\) phase_" "$WRAPUP" && echo yes || echo no)"
+    (cd "$NOREPO" && GIT_CEILING_DIRECTORIES="$TMP_ROOT" run_wrapup "$ph" && printf '%s' "$ERR" >"$NOREPO/err-$ph")
+    case "$(cat "$NOREPO/err-$ph")" in
+    *"unknown phase"*) assert_output "phase '$ph' is accepted by wrapup.sh" "accepted" "unknown" ;;
+    *) assert_output "phase '$ph' is accepted by wrapup.sh" "accepted" "accepted" ;;
+    esac
+done <<<"$skill_phases"
+
 # summary
 echo ""
 echo "======================================"
