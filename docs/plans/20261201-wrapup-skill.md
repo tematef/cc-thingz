@@ -205,11 +205,11 @@
 
 **Files:**
 - Modify: `plugins/planning/scripts/autonomous-exec-hook.py`
-- Modify: `tests/test-autonomous-exec-hook.sh` (only if it enumerates patterns)
+- Modify: `tests/test-autonomous-exec-hook.sh` (only if it enumerates patterns — it does not; unchanged)
 
-- [ ] write embedded `--test` cases: `bash ~/.gemini/config/plugins/workflow/skills/wrapup/scripts/wrapup.sh ship` → force_ask in Tier 2 (inside `.worktrees/`); `wrapup.sh preflight`, `wrapup.sh commit --message-file f`, `wrapup.sh cleanup` → not force-asked
-- [ ] add `re.compile(r"\bwrapup\.sh\b[^\n;&|]*\bship\b")` to `DANGEROUS_PATTERNS` (keep Python 3.9 compatible)
-- [ ] run `python3 plugins/planning/scripts/autonomous-exec-hook.py --test` and `bash tests/test-autonomous-exec-hook.sh` - must pass before task 8
+- [x] write embedded `--test` cases: `bash ~/.gemini/config/plugins/workflow/skills/wrapup/scripts/wrapup.sh ship` → force_ask in Tier 2 (inside `.worktrees/`); `wrapup.sh preflight`, `wrapup.sh commit --message-file f`, `wrapup.sh cleanup` → not force-asked
+- [x] add `re.compile(r"\bwrapup\.sh\b[^\n;&|]*\bship\b")` to `DANGEROUS_PATTERNS` (keep Python 3.9 compatible)
+- [x] run `python3 plugins/planning/scripts/autonomous-exec-hook.py --test` and `bash tests/test-autonomous-exec-hook.sh` - must pass before task 8
 
 ### Task 8: wrapup SKILL.md playbook
 

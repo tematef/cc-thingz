@@ -65,6 +65,8 @@ DANGEROUS_PATTERNS = [
     re.compile(r"\b(?:mkfs|fdisk|diskutil\s+erase|shutdown|reboot|halt|poweroff)\b", re.MULTILINE),
     re.compile(r"\bdd\s+if=", re.MULTILINE),
     re.compile(r"\b(?:curl|wget)\b[^|\n]*\|\s*(?:ba|z)?sh\b", re.MULTILINE),
+    # wrapup's `ship` phase pushes to the default branch: always confirm, even in Tier 2
+    re.compile(r"\bwrapup\.sh\b[^\n;&|]*\bship\b", re.MULTILINE),
 ]
 
 # Anchored cc-thingz & revmux plugin helper scripts
@@ -1288,6 +1290,36 @@ def run_tests() -> int:
     ]
     for bad_push in risky_pushes:
         assert is_dangerous_command(bad_push), f"Risky push must stay force-asked: {bad_push}"
+
+    # wrapup: only the pushing `ship` phase is force-asked, even in Tier 2 (inside .worktrees/)
+    wrapup_script = "~/.gemini/config/plugins/workflow/skills/wrapup/scripts/wrapup.sh"
+    wrapup_cases = [
+        (f"bash {wrapup_script} ship", True),
+        (f"cd /path/to/project/.worktrees/fix-1 && bash {wrapup_script} ship 2>&1 | tail -20", True),
+        (f"bash {wrapup_script} preflight", False),
+        (f"bash {wrapup_script} commit --message-file f", False),
+        (f"bash {wrapup_script} cleanup", False),
+    ]
+    for wrapup_cmd, must_force_ask in wrapup_cases:
+        res_wrapup = evaluate_hook(
+            {
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {
+                        "CommandLine": wrapup_cmd,
+                        "Cwd": "/path/to/project/.worktrees/fix-1",
+                    },
+                }
+            }
+        )
+        if must_force_ask:
+            assert res_wrapup.get("decision") == "force_ask", (
+                f"wrapup ship must be force-asked in Tier 2: {wrapup_cmd} -> {res_wrapup}"
+            )
+        else:
+            assert res_wrapup.get("decision") == "allow", (
+                f"Non-pushing wrapup phase must not be force-asked in Tier 2: {wrapup_cmd} -> {res_wrapup}"
+            )
 
     print(
         f"PASS: all {len(user_commands)} real-world commands + {len(negative_interactive_commands)} negative interactive checks + {len(dangerous_commands)} Tier 3 safety blocklist checks passed!"
